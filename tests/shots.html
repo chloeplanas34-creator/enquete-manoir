@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Special+Elite&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/style.css"><style>*{animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important}</style></head>
+<body><div id="app"></div><div id="layer"></div><div id="toasts"></div><div class="fx-grain"></div><div class="fx-vignette"></div>
+<script src="../js/art.js"></script><script src="../js/audio.js"></script>
+<script src="../js/cases/manoir.js"></script>
+<script src="../js/cases/theatre.js" onerror="void 0"></script><script src="../js/cases/train.js" onerror="void 0"></script><script src="../js/cases/phare.js" onerror="void 0"></script>
+<script src="../js/engine.js"></script><script src="../js/ui.js"></script>
+<script>
+window.addEventListener('error', e => { document.title = 'ERR ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno; });
+const q = new URLSearchParams(location.search).get('s') || 'menu'; try { localStorage.setItem('enquete.v2', JSON.stringify({profile: Object.assign({xp:0,badges:[],history:[],done:{},stats:{cases:0,solved:0,clues:0,ded:0,ints:0,conf:0,time:0,twists:0,hints:0},settings:{sound:false,rain:false},name:'',seenHelp:true}), saves:{}})); } catch(e){}
+const click = sel => { const el = document.querySelector(sel); if (!el) throw new Error('introuvable: ' + sel); el.click(); };
+const $$ = s => [...document.querySelectorAll(s)];
+setTimeout(() => {
+  try {
+    if (q === 'menu') return;
+    if (q === 'cases') return click('[data-act=toCases]');
+    click('[data-act=toCases]'); click('[data-act=openBrief][data-id=' + (new URLSearchParams(location.search).get('c') || 'manoir') + ']');
+    if (q === 'brief') return;
+    click('[data-act=startCase]');
+    if (q === 'scene') return;
+    // trouver des indices
+    ['horloge', 'fenetre', 'tissu', 'verre', 'carafe', 'note', 'coffre'].forEach(c => { const el = document.querySelector('[data-act=obj][data-clue=' + c + ']'); if (el) el.click(); });
+    if (q === 'clue') { click('[data-act=obj][data-clue=note]'); return; }
+    if (q === 'code') { click('[data-act=obj][data-clue=coffre]'); return; }
+    document.querySelector('[data-act=closeModal]') && click('[data-act=closeModal]');
+    if (q === 'proofs') return click('[data-act=tab][data-tab=proofs]');
+    if (q === 'board') { click('[data-act=tab][data-tab=board]'); return; }
+    if (q === 'board2') { click('[data-act=tab][data-tab=board]'); GAME.discover('veste_victor'); GAME.discover('labo_tissu'); setTimeout(() => { const a = document.querySelector('.bcard[data-id=tissu]'); }, 0); return; }
+    if (q.startsWith('iv')) {
+      click('[data-act=tab][data-tab=suspects]');
+      if (q === 'suspects') return;
+      click('[data-act=interro][data-id=victor]'); click('[data-act=ask][data-t=depart]'); click('[data-act=ask][data-t=manteau]');
+      if (q === 'iv2') { GAME.discover('temoin_camille'); click('[data-act=ivMode][data-m=e]'); }
+      return;
+    }
+    if (q === 'notes') { click('[data-act=tab][data-tab=notes]'); return; }
+    if (q === 'concl') { click('[data-act=tab][data-tab=concl]'); return; }
+    if (q === 'end') { const S = GAME.S; click('[data-act=tab][data-tab=concl]'); const A = GAME.C.accusation; A.questions.forEach(qq => document.querySelector('[data-act=accAns][data-q=' + qq.id + '][data-v=' + qq.right + ']').click()); ['tissu'].forEach(i => document.querySelector('[data-act=accPf][data-id=' + i + ']').click()); click('[data-act=submitAcc]'); click('[data-act=confirmAcc]'); return; }
+    if (q === 'profile') { click('[data-act=toMenu]'); click('[data-act=toProfile]'); return; }
+  } catch (e) { document.title = 'ERR ' + e.message; }
+}, 300);
+</script></body></html>
+<script>setTimeout(()=>{const m=document.querySelector('.modal');if(m){const r=m.getBoundingClientRect(),cs=getComputedStyle(m);document.title+=' MODAL '+JSON.stringify([r.x,r.y,r.width,r.height,cs.opacity,cs.transform,cs.display,cs.visibility,cs.animationName]);}},3000);</script>

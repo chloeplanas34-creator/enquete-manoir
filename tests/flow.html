@@ -1,0 +1,64 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><link rel="stylesheet" href="../css/style.css"></head>
+<body><div id="app"></div><div id="layer"></div><div id="toasts"></div>
+<script src="../js/art.js"></script><script src="../js/audio.js"></script>
+<script src="../js/cases/manoir.js"></script><script src="../js/cases/theatre.js" onerror="void 0"></script>
+<script src="../js/engine.js"></script><script src="../js/ui.js"></script>
+<script>
+const R = []; const ok = (n, c) => R.push((c ? 'OK  ' : 'FAIL') + ' ' + n);
+const click = s => { const e = document.querySelector(s); if (!e) { R.push('FAIL introuvable ' + s); return false; } e.click(); return true; };
+const ptr = (id) => { const c = document.querySelector('.bcard[data-id="' + id + '"]'); if (!c) { R.push('FAIL carte absente ' + id); return; } c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1 })); c.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1 })); };
+window.addEventListener('error', e => R.push('ERREUR JS: ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno));
+setTimeout(() => {
+  try {
+    GAME.P.seenHelp = true;
+    click('[data-act=toCases]'); click('[data-act=openBrief][data-id=manoir]'); click('[data-act=startCase]');
+    ok('écran de jeu', !!document.querySelector('.game'));
+    // exploration par l'UI
+    ok('tissu non visible avant fenêtre', !document.querySelector('[data-act=obj][data-clue=tissu]'));
+    click('[data-act=obj][data-clue=fenetre]'); click('[data-act=closeModal]');
+    click('[data-act=obj][data-clue=tissu]'); ok('tissu ramassé', GAME.has('tissu'));
+    click('[data-act=lab][data-id=tissu]'); ok('labo tissu', GAME.has('labo_tissu'));
+    click('[data-act=closeModal]');
+    // interrogatoire par l'UI
+    click('[data-act=tab][data-tab=suspects]'); click('[data-act=interro][data-id=victor]');
+    click('[data-act=ask][data-t=manteau]'); ok('veste_victor obtenue', GAME.has('veste_victor'));
+    // camille : sujet verrouillé
+    click('[data-act=ivBack]'); click('[data-act=interro][data-id=camille]');
+    click('[data-act=ask][data-t=vu]'); ok('Camille refuse sans confiance (trust 2<3)', !GAME.has('temoin_camille'));
+    click('[data-act=tone][data-t=courtois]'); click('[data-act=ask][data-t=ou]'); click('[data-act=ask][data-t=vu]');
+    ok('Camille parle après un ton courtois', GAME.has('temoin_camille'));
+    // tableau
+    click('[data-act=tab][data-tab=board]');
+    ptr('tissu'); ok('sélection d\'une carte', document.querySelectorAll('.bcard.sel').length === 1);
+    ptr('veste_victor'); ok('déduction d_tissu validée (labo fait)', GAME.has('d_tissu'));
+    ok('ficelle créée', GAME.S.links.length === 1 && GAME.S.links[0].ok === 'd_tissu');
+    click('[data-act=closeModal]');
+    ptr('tissu'); ptr('rapport'); ok('lien sans rapport = ficelle "maybe" + badLinks', GAME.S.badLinks === 1 && GAME.S.links.length === 2);
+    ok('carte déduction sur le tableau', !!document.querySelector('.bcard.ded[data-id=d_tissu]'));
+    ok('fils dessinés', document.querySelectorAll('#threads path.th').length === 2);
+    // carnet
+    click('[data-act=tab][data-tab=notes]'); click('[data-act=nbtab][data-t=decl]'); ok('déclarations affichées', document.querySelector('.dq') !== null);
+    click('[data-act=nbtab][data-t=chrono]'); ok('chronologie', document.querySelector('.tl') !== null);
+    click('[data-act=nbtab][data-t=hyp]'); document.querySelector('#htit').value = 'Test'; click('[data-act=hypNew]'); ok('hypothèse créée', (GAME.S.hyp || []).length === 1);
+    click('[data-act=nbtab][data-t=journal]'); ok('journal', document.querySelector('.jr') !== null);
+    // conseil
+    window.confirm = () => true; click('[data-act=hint]'); ok('conseil', GAME.S.hints === 1 && document.querySelector('.modal'));
+    click('[data-act=closeModal]');
+    // conclusion + fin
+    click('[data-act=tab][data-tab=concl]'); ok('bouton désactivé tant que formulaire incomplet', document.querySelector('[data-act=submitAcc]').disabled);
+    GAME.C.accusation.questions.forEach(q => click('[data-act=accAns][data-q=' + q.id + '][data-v=' + q.right + ']'));
+    click('[data-act=accPf][data-id=tissu]'); click('[data-act=accPf][data-id=d_tissu]');
+    ok('formulaire prêt', !document.querySelector('[data-act=submitAcc]').disabled);
+    click('[data-act=submitAcc]'); click('[data-act=confirmAcc]');
+    ok('écran de fin', !!document.querySelector('.verdict'));
+    ok('profil mis à jour', GAME.P.stats.cases === 1 && GAME.P.history.length === 1 && GAME.P.xp > 0);
+    ok('affaire suivante débloquée', GAME.caseUnlocked(1));
+    click('[data-act=toProfile]'); ok('profil affiché', !!document.querySelector('.insignia'));
+    click('[data-act=toMenu]'); ok('menu', !!document.querySelector('.menu'));
+    // persistance
+    const raw = localStorage.getItem('enquete.v2'); ok('sauvegarde localStorage', raw && raw.length > 100);
+  } catch (e) { R.push('EXCEPTION ' + e.message + '\n' + e.stack); }
+  document.title = 'DONE';
+  document.body.insertAdjacentHTML('beforeend', '<pre id="out">' + R.join('\n') + '</pre>');
+}, 400);
+</script></body></html>

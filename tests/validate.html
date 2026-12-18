@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>validation</title></head>
+<body><pre id="out">running…</pre>
+<script src="../js/art.js"></script>
+<script src="../js/audio.js"></script>
+<script src="../js/cases/manoir.js"></script>
+<script src="../js/cases/theatre.js" onerror="void 0"></script>
+<script src="../js/cases/train.js" onerror="void 0"></script>
+<script src="../js/cases/phare.js" onerror="void 0"></script>
+<script src="../js/engine.js"></script>
+<script>
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+function refsOf(c) {
+  const known = new Set([...Object.keys(c.indices), ...(c.deductions || []).map(d => d.id), ...c.suspects.map(s => s.id)]);
+  const facts = new Set();
+  const grabF = o => { if (o && o.facts) o.facts.forEach(f => facts.add(f)); };
+  Object.values(c.indices).forEach(i => { grabF(i); if (i.puzzle) grabF(i.puzzle); if (i.lab) grabF(i.lab); });
+  (c.deductions || []).forEach(grabF); (c.events || []).forEach(e => { grabF(e); known.add('ev:' + e.id); });
+  c.suspects.forEach(s => { s.topics.forEach(t => { grabF(t); known.add('topic:' + s.id + ':' + t.id); }); Object.entries(s.preuves || {}).forEach(([k, r]) => { grabF(r); known.add('shown:' + s.id + ':' + k); known.add('contra:' + s.id + ':' + k); }); (s.secrets || []).forEach(x => { grabF(x); known.add('secret:' + s.id + ':' + x.id); if (x.crack) known.add('cracked:' + s.id); }); known.add('met:' + s.id); });
+  Object.keys(c.indices).forEach(k => { known.add('ok:' + k); known.add('lab:' + k); });
+  (c.faitsDepart || []).forEach(f => facts.add(f));
+  facts.forEach(f => known.add(f));
+  return known;
+}
+function validate(c) {
+  const P = [];
+  const known = refsOf(c);
+  const chk = (req, where) => (req || []).forEach(r => { const id = r[0] === '!' ? r.slice(1) : r; if (/^(trust|press):[\w-]+>=\d+$/.test(id)) return; if (!known.has(id)) P.push('req inconnu « ' + r + ' » (' + where + ')'); });
+  c.lieux.forEach(l => { chk(l.req, 'lieu ' + l.id); (l.objets || []).forEach(o => { if (!c.indices[o.clue]) P.push('objet → indice inconnu ' + o.clue); chk(o.req, 'objet ' + o.clue); if (o.x < 0 || o.x > 100 || o.y < 0 || o.y > 100) P.push('objet hors cadre ' + o.clue); }); if (!ART.DECO[l.deco]) P.push('deco inconnue ' + l.deco); if (!l.map) P.push('lieu sans map ' + l.id); });
+  Object.entries(c.indices).forEach(([id, i]) => { if (!i.titre || !i.ico || !i.type || !i.txt) P.push('indice incomplet ' + id); (i.gives || []).forEach(g => { if (!c.indices[g]) P.push(id + ' gives inconnu ' + g); }); if (i.puzzle) (i.puzzle.gives || []).forEach(g => { if (!c.indices[g]) P.push(id + ' puzzle gives inconnu ' + g); }); if (i.lab) (i.lab.gives || []).forEach(g => { if (!c.indices[g]) P.push(id + ' lab gives inconnu ' + g); }); if (i.heure && !/^\d\d:\d\d$/.test(i.heure)) P.push('heure invalide ' + id); });
+  c.suspects.forEach(s => { chk(s.req, 'suspect ' + s.id); s.topics.forEach(t => { chk(t.req, s.id + '/' + t.id); (t.gives || []).forEach(g => { if (!c.indices[g]) P.push(s.id + '/' + t.id + ' gives inconnu ' + g); }); }); Object.entries(s.preuves || {}).forEach(([k, r]) => { if (!c.indices[k]) P.push(s.id + ' preuve inconnue ' + k); chk(r.req, s.id + ' preuve ' + k); (r.gives || []).forEach(g => { if (!c.indices[g]) P.push('preuve gives inconnu ' + g); }); }); (s.secrets || []).forEach(x => { chk(x.req, s.id + ' secret ' + x.id); (x.gives || []).forEach(g => { if (!c.indices[g]) P.push('secret gives inconnu ' + g); }); }); });
+  const ids = new Set(); [...Object.keys(c.indices), ...c.suspects.map(s => s.id), ...(c.deductions || []).map(d => d.id)].forEach(i => { if (ids.has(i)) P.push('id en double ' + i); ids.add(i); });
+  (c.deductions || []).forEach(d => { if (!ids.has(d.a)) P.push('deduction ' + d.id + ' a inconnu ' + d.a); if (!ids.has(d.b)) P.push('deduction ' + d.id + ' b inconnu ' + d.b); chk(d.req, 'deduction ' + d.id); (d.gives || []).forEach(g => { if (!c.indices[g]) P.push('deduction gives inconnu ' + g); }); });
+  (c.events || []).forEach(e => { chk(e.req, 'event ' + e.id); (e.gives || []).forEach(g => { if (!c.indices[g]) P.push('event gives inconnu ' + g); }); });
+  const A = c.accusation; A.preuves.good.forEach(g => { if (!ids.has(g)) P.push('preuve good inconnue ' + g); });
+  A.questions.forEach(q => { if (q.type === 'suspect') { if (!c.suspects.find(s => s.id === q.right)) P.push('coupable inconnu'); } else if (!q.opts.find(o => o.id === q.right)) P.push('right inconnu ' + q.id); });
+  return P;
+}
+function simulate(c) {
+  GAME.start(c.id, true);
+  const S = GAME.S; const rep = [];
+  let guard = 0, changed = true;
+  const sig = () => S.facts.length + '|' + S.links.length + '|' + S.ded.length + '|' + S.found.length;
+  while (changed && guard++ < 60) {
+    const b = sig();
+    c.lieux.forEach(l => { if (GAME.lieuOpen(l)) GAME.visibleObjs(l).forEach(o => GAME.discover(o.clue)); });
+    S.found.slice().forEach(id => { const k = GAME.clue(id); if (k.puzzle && !GAME.has('ok:' + id)) { const p = k.puzzle; GAME.solvePuzzle(id, p.type === 'caesar' ? p.shift : p.answer); } if (k.lab) GAME.lab(id); });
+    c.suspects.forEach(s => { if (!GAME.suspectOpen(s)) return; const I = GAME.IS(s.id); I.trust = 5; I.press = 5; s.topics.forEach(t => GAME.askTopic(s.id, t.id, 'neutre')); S.found.slice().forEach(id => GAME.present(s.id, id)); });
+    (c.deductions || []).forEach(d => { if (GAME.nodeAvail(d.a) && GAME.nodeAvail(d.b)) GAME.link(d.a, d.b); });
+    changed = sig() !== b;
+  }
+  const miss = Object.keys(c.indices).filter(i => !S.found.includes(i));
+  if (miss.length) rep.push('INDICES INATTEIGNABLES: ' + miss.join(', '));
+  const md = (c.deductions || []).filter(d => !S.ded.includes(d.id)).map(d => d.id);
+  if (md.length) rep.push('DÉDUCTIONS NON ATTEIGNABLES: ' + md.join(', '));
+  const me = (c.events || []).filter(e => !S.ev.includes(e.id)).map(e => e.id);
+  if (me.length) rep.push('ÉVÉNEMENTS NON DÉCLENCHÉS: ' + me.join(', '));
+  c.suspects.forEach(s => { const I = GAME.IS(s.id); const mt = s.topics.filter(t => !I.asked.includes(t.id)).map(t => t.id); if (mt.length) rep.push(s.id + ' sujets jamais ouverts: ' + mt.join(',')); const ms = (s.secrets || []).filter(x => !I.secrets.includes(x.id)).map(x => x.id); if (ms.length) rep.push(s.id + ' secrets non déclenchés: ' + ms.join(',')); });
+  // fins
+  const A = c.accusation, right = {}; A.questions.forEach(q => right[q.id] = q.right);
+  const mk = (ans, proofs) => { const st = JSON.stringify(GAME.S); const r = GAME.conclude(ans, proofs); GAME.S.done = null; return r; };
+  const good = A.preuves.good.filter(g => S.found.includes(g) || S.ded.includes(g)).slice(0, A.preuves.max);
+  const res = [];
+  res.push(['parfait', mk(right, good).ending]);
+  res.push(['sans preuves', mk(right, []).ending]);
+  const wrongQ = A.questions.find(q => q.id !== 'coupable'); if (wrongQ) { const o = Object.assign({}, right); const bad = wrongQ.opts.find(x => x.id !== wrongQ.right); o[wrongQ.id] = bad.id; res.push(['1 mauvaise réponse', mk(o, good).ending]); }
+  c.suspects.forEach(s => { if (s.id === right.coupable) return; const o = Object.assign({}, right, { coupable: s.id }); res.push(['accuse ' + s.id, mk(o, good).ending]); });
+  rep.push('fins: ' + res.map(r => r.join('→')).join(' | '));
+  rep.push('simulation: ' + S.found.length + '/' + Object.keys(c.indices).length + ' pièces, ' + S.ded.length + '/' + (c.deductions || []).length + ' déductions, ' + S.twists + ' rebondissements');
+  return rep;
+}
+try {
+  localStorage.clear(); GAME.load();
+  (window.CASES || []).forEach(c => {
+    log('=== ' + c.id + ' — ' + c.titre);
+    const P = validate(c); P.forEach(p => log('  ✗ ' + p)); if (!P.length) log('  ✓ références ok');
+    try { simulate(c).forEach(r => log('  · ' + r)); } catch (e) { log('  ✗ EXCEPTION simulation: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
+  });
+} catch (e) { log('EXCEPTION ' + e.message + ' ' + e.stack); }
+document.getElementById('out').textContent = out.join('\n');
+document.title = 'DONE';
+</script></body></html>
